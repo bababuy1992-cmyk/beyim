@@ -78,8 +78,9 @@ python main.py
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
-| `GEMINI_BACKEND` | `studio` | `studio` — Google AI Studio; `vertex` — Google Cloud / Vertex AI |
+| `GEMINI_BACKEND` | `studio` | `studio` — Google AI Studio; `express` — Vertex AI Express Mode; `vertex` — Vertex AI с ADC |
 | `GEMINI_API_KEY` | `""` | API-ключ Google AI Studio (для `studio`) |
+| `EXPRESS_API_KEY` | `""` | API-ключ Google Cloud из Express Mode (для `express`); если пуст — берётся `GEMINI_API_KEY` |
 | `GOOGLE_CLOUD_PROJECT` | `""` | ID проекта Google Cloud (для `vertex`) |
 | `GOOGLE_CLOUD_LOCATION` | `global` | Регион Vertex AI; для `gemini-3.1-pro-preview` — только `global` |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Модель Gemini с поддержкой Vision |
@@ -90,11 +91,43 @@ python main.py
 
 ---
 
-## ☁️ Gemini 3.1 Pro через Google Cloud (Vertex AI)
+## 🚀 Gemini 3.1 Pro бесплатно — Vertex AI Express Mode (рекомендуется)
 
-Модель `gemini-3.1-pro-preview` недоступна по обычному ключу AI Studio, если API
-`generativelanguage.googleapis.com` заблокирован в проекте ключа. Рабочий путь —
-Vertex AI в Google Cloud (пробный период $300 / 90 дней).
+Express Mode — это упрощённый вход в Google Cloud: **не нужны billing, project ID
+и gcloud**. Новым пользователям с `@gmail.com` даётся **90 дней бесплатно** в
+пределах квот. Ключ авторизации — обычный API-ключ Google Cloud, и он работает с
+эндпоинтом `aiplatform.googleapis.com`, а не с заблокированным
+`generativelanguage.googleapis.com`.
+
+Доступные в Express Mode модели: `gemini-3.1-pro-preview`, `gemini-3-flash-preview`,
+`gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`,
+`gemini-3-pro-image`, `gemini-3.1-flash-image`.
+
+1. Откройте [Express Mode в Google Cloud Console](https://console.cloud.google.com/expressmode)
+   и зарегистрируйтесь (нужен аккаунт `@gmail.com`, карта не требуется).
+2. Перейдите в **APIs & Services → Credentials** (в консоли Express Mode) и
+   скопируйте **Generative Language API Key**.
+3. Пропишите в `.env`:
+   ```env
+   GEMINI_BACKEND=express
+   EXPRESS_API_KEY=ВАШ_КЛЮЧ
+   GEMINI_MODEL=gemini-3.1-pro-preview
+   ```
+4. Запустите `python main.py` (или `start.bat`).
+
+Код в этом режиме создаёт клиент так:
+```python
+genai.Client(vertexai=True, api_key=EXPRESS_API_KEY)
+```
+Никаких `gcloud`, ADC или project ID не требуется.
+
+---
+
+## ☁️ Gemini 3.1 Pro через полный Vertex AI (альтернатива)
+
+Если Express Mode недоступен или нужны большие квоты — можно использовать полный
+Vertex AI с биллингом. Модель `gemini-3.1-pro-preview` доступна **только на
+эндпоинте `global`** и является платной ($2 / $12 за 1M токенов).
 
 1. Создайте проект в [Google Cloud Console](https://console.cloud.google.com/),
    включите billing и API **Vertex AI** (`aiplatform.googleapis.com`).
@@ -114,6 +147,18 @@ Vertex AI в Google Cloud (пробный период $300 / 90 дней).
 
 Важно: `gemini-3.1-pro-preview` работает только на эндпоинте `global`.
 Для аккаунта нужна роль `roles/aiplatform.user` и включённый billing.
+
+### Какая модель сколько стоит
+
+| Модель | Free tier (AI Studio) | Paid |
+|---|---|---|
+| `gemini-3.1-pro-preview` | ❌ нет | $2 / $12 за 1M |
+| `gemini-3.8-flash` | ✅ бесплатно | $0.75 / $3.75 за 1M |
+| `gemini-3.5-flash-lite` | ✅ бесплатно | $0.30 / $2.50 за 1M |
+| `gemini-4-hydrogen` | ✅ бесплатно | $1.50 / $7.50 за 1M |
+
+Для браузерного агента (скриншот на каждом шаге) `gemini-3.8-flash` или
+`gemini-3.5-flash-lite` на бесплатном тире AI Studio обычно выгоднее 3.1 Pro.
 
 ---
 

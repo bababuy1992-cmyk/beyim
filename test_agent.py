@@ -129,6 +129,26 @@ class TestAgentComponents(unittest.TestCase):
                 project="",
             )
 
+    def test_express_backend_requires_api_key(self):
+        """Express режимі API-кілтсіз іске қосылмауы керек."""
+        with self.assertRaises(ValueError):
+            GeminiAgentClient(
+                api_key="",
+                model_name="gemini-3.1-pro-preview",
+                backend="express",
+            )
+
+    def test_express_backend_builds_vertex_client(self):
+        """Express режимі key-only Vertex клиентін құрады (project ID қажет емес)."""
+        client = GeminiAgentClient(
+            api_key="DUMMY_EXPRESS_KEY",
+            model_name="gemini-3.1-pro-preview",
+            backend="express",
+        )
+        self.assertEqual(client.backend, "express")
+        self.assertTrue(client.client.vertexai)
+        self.assertIn("Express Mode", client.describe_backend())
+
 
 if __name__ == "__main__":
     unittest.main()

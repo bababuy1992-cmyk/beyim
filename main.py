@@ -23,6 +23,22 @@ BANNER = r"""
 
 def prompt_api_key():
     """Запрашивает API ключ у пользователя, если он не задан в .env."""
+    if config.is_express_backend():
+        key = config.EXPRESS_API_KEY
+        if not key:
+            print("\n[!] Выбран GEMINI_BACKEND=express, но не задан API-ключ.")
+            print("    Google Cloud Console → Express Mode → APIs & Services → Credentials")
+            print("    Скопируйте ключ и укажите в .env: EXPRESS_API_KEY=ваш_ключ\n")
+            key = input("Введите ваш Google Cloud API Key (Express Mode): ").strip()
+            if not key:
+                print("[X] Ключ не введен. Завершение работы.")
+                sys.exit(1)
+            config.save_api_key(key)
+            config.EXPRESS_API_KEY = key
+            print("[+] Ключ сохранен в .env!\n")
+        print("\n[+] Backend: Vertex AI Express Mode (API-ключ, без billing и project ID)")
+        return key
+
     if config.is_vertex_backend():
         if not config.GOOGLE_CLOUD_PROJECT:
             print("\n[X] Выбран GEMINI_BACKEND=vertex, но не задан GOOGLE_CLOUD_PROJECT.")

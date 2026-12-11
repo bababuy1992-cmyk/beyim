@@ -111,14 +111,30 @@ class GeminiAgentClient:
     ):
         self.api_key = (api_key or "").strip()
         self.model_name = model_name.strip() or "gemini-2.5-flash"
-        self.backend = "vertex" if config.is_vertex_backend(backend) else "studio"
+
+        if config.is_express_backend(backend):
+            self.backend = "express"
+        elif config.is_vertex_backend(backend):
+            self.backend = "vertex"
+        else:
+            self.backend = "studio"
 
         project_value = config.GOOGLE_CLOUD_PROJECT if project is None else project
         location_value = config.GOOGLE_CLOUD_LOCATION if location is None else location
         self.project = (project_value or "").strip()
         self.location = (location_value or "global").strip() or "global"
 
-        if self.backend == "vertex":
+        if self.backend == "express":
+            # Vertex AI Express Mode: a Google Cloud API key is enough.
+            # No project ID, no billing, no gcloud / ADC needed.
+            if not self.api_key:
+                raise ValueError(
+                    "EXPRESS_API_KEY / GEMINI_API_KEY is not set. "
+                    "Скопируйте API-ключ из Google Cloud Console (Express Mode) "
+                    "и укажите его в .env как EXPRESS_API_KEY=..."
+                )
+            self.client = genai.Client(vertexai=True, api_key=self.api_key)
+        elif self.backend == "vertex":
             if not self.project:
                 raise ValueError(
                     "GOOGLE_CLOUD_PROJECT is not set. "
@@ -135,7 +151,8 @@ class GeminiAgentClient:
             if not self.api_key:
                 raise ValueError(
                     "GEMINI_API_KEY is not set. "
-                    "Для AI Studio укажите API ключ в .env, либо включите GEMINI_BACKEND=vertex."
+                    "Для AI Studio укажите API ключ в .env, либо включите "
+                    "GEMINI_BACKEND=express (ключ Google Cloud) или GEMINI_BACKEND=vertex."
                 )
             self.client = genai.Client(api_key=self.api_key)
 
@@ -147,6 +164,8 @@ class GeminiAgentClient:
         return 0.2
 
     def describe_backend(self) -> str:
+        if self.backend == "express":
+            return "Vertex AI Express Mode (API key)"
         if self.backend == "vertex":
             return f"Vertex AI ({self.project}, {self.location})"
         return "Google AI Studio"
@@ -167,11 +186,16 @@ class GeminiAgentClient:
             err = str(e)
             if "API_KEY_SERVICE_BLOCKED" in err:
                 return False, (
-                    "API ключ блокирован для generativelanguage.googleapis.com (403). "
-                    "Включите API в проекте ключа или используйте GEMINI_BACKEND=vertex."
+                    "Ключ AI Studio заблокирован для generativelanguage.googleapis.com (403). "
+                    "Включите API в проекте ключа, либо используйте GEMINI_BACKEND=express "
+                    "с ключом из Google Cloud Console (Express Mode)."
                 )
             if "API_KEY_INVALID" in err or "API key not valid" in err:
-                return False, "API кілті қате немесе жарамсыз (API_KEY_INVALID)."
+                return False, (
+                    "API кілті қате немесе жарамсыз (API_KEY_INVALID). "
+                    "Для express-режима нужен ключ из Google Cloud Console → "
+                    "APIs & Services → Credentials, а не ключ AI Studio."
+                )
             if (
                 "Could not automatically determine credentials" in err
                 or "default credentials" in err.lower()
@@ -179,19 +203,40 @@ class GeminiAgentClient:
             ):
                 return False, (
                     "Не найдены учётные данные Google Cloud. Выполните: "
-                    "gcloud auth application-default login"
+                    "gcloud auth application-default login "
+                    "(или переключитесь на GEMINI_BACKEND=express с API-ключом)."
                 )
             if "RESOURCE_EXHAUSTED" in err or "429" in err:
-                return False, "Сұраныс лимиті таусылды (Quota Exceeded / Rate Limit)."
+                return False, (
+                    "Лимит запросов исчерпан (429 / Quota Exceeded). "
+                    "Подождите минуту или смените модель."
+                )
+            if "SERVICE_DISABLED" in err:
+                return False, (
+                    "API не включён в проекте (403 SERVICE_DISABLED). "
+                    "Включите aiplatform.googleapis.com или используйте express-ключ."
+                )
             if "PERMISSION_DENIED" in err or "403" in err:
+                if self.backend == "express":
+                    return False, (
+                        "Нет доступа (403 PERMISSION_DENIED) в Express Mode. "
+                        "Проверьте, что ключ создан в проекте Express Mode и модель "
+                        f"'{self.model_name}' входит в список доступных."
+                    )
                 return False, (
                     "Нет доступа (403 PERMISSION_DENIED). Проверьте, что включён API "
                     "aiplatform.googleapis.com и выдана роль roles/aiplatform.user."
                 )
             if "NOT_FOUND" in err or "404" in err:
-                return False, (
-                    f"Модель '{self.model_name}' не найдена в {self.describe_backend()}. "
+                hint = (
+                    "Express Mode поддерживает только: gemini-3.1-pro-preview, "
+                    "gemini-3-flash-preview, gemini-2.5-pro, gemini-2.5-flash, "
+                    "gemini-2.5-flash-lite, gemini-3-pro-image, gemini-3.1-flash-image."
+                ) if self.backend == "express" else (
                     "Для gemini-3.1-pro-preview укажите GOOGLE_CLOUD_LOCATION=global."
+                )
+                return False, (
+                    f"Модель '{self.model_name}' не найдена в {self.describe_backend()}. " + hint
                 )
             if "400" in err:
                 return False, "API кілті қате немесе жарамсыз (API_KEY_INVALID)."

@@ -52,10 +52,19 @@ def get_env_float(key: str, default: float) -> float:
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
-# Backend: "studio" = Google AI Studio API key, "vertex" = Google Cloud / Vertex AI (ADC).
+# Backend:
+#   studio  = Google AI Studio API key (generativelanguage.googleapis.com)
+#   vertex  = Google Cloud / Vertex AI with ADC (project ID required)
+#   express = Vertex AI Express Mode: API key only, no project, no billing
 GEMINI_BACKEND = os.getenv("GEMINI_BACKEND", "studio").strip().lower()
 GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
 GOOGLE_CLOUD_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "global").strip() or "global"
+# Ключ из Google Cloud Console -> APIs & Services -> Credentials (Express Mode).
+# Если переменная EXPRESS_API_KEY вообще не задана, используется GEMINI_API_KEY.
+_EXPRESS_RAW = os.getenv("EXPRESS_API_KEY")
+EXPRESS_API_KEY = (
+    _EXPRESS_RAW if _EXPRESS_RAW is not None else os.getenv("GEMINI_API_KEY", "")
+).strip()
 
 CONFIRM_ACTIONS = get_env_bool("CONFIRM_ACTIONS", False)
 STEP_DELAY = get_env_float("STEP_DELAY", 4.0)
@@ -69,10 +78,15 @@ def is_vertex_backend(backend: Optional[str] = None) -> bool:
     value = (backend or GEMINI_BACKEND or "studio").strip().lower()
     return value in ("vertex", "vertexai", "vertex-ai", "enterprise", "cloud")
 
+def is_express_backend(backend: Optional[str] = None) -> bool:
+    """Returns True for Vertex AI Express Mode (API key, no project, no billing)."""
+    value = (backend or GEMINI_BACKEND or "studio").strip().lower()
+    return value in ("express", "express-mode", "expressmode", "vertex-express")
+
 def reload_config():
     """Конфигурацияны .env файлынан қайта жүктейді."""
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_BACKEND
-    global GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION
+    global GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, EXPRESS_API_KEY
     global CONFIRM_ACTIONS, STEP_DELAY
     global MAX_STEPS, SAVE_SCREENSHOTS, AUDIO_ENABLED, DEFAULT_LISTEN_DURATION
     load_dotenv(dotenv_path=ENV_PATH, override=True)
@@ -81,6 +95,10 @@ def reload_config():
     GEMINI_BACKEND = os.getenv("GEMINI_BACKEND", "studio").strip().lower()
     GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
     GOOGLE_CLOUD_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "global").strip() or "global"
+    _express_raw = os.getenv("EXPRESS_API_KEY")
+    EXPRESS_API_KEY = (
+        _express_raw if _express_raw is not None else os.getenv("GEMINI_API_KEY", "")
+    ).strip()
     CONFIRM_ACTIONS = get_env_bool("CONFIRM_ACTIONS", False)
     STEP_DELAY = get_env_float("STEP_DELAY", 4.0)
     MAX_STEPS = get_env_int("MAX_STEPS", 200)
@@ -90,6 +108,7 @@ def reload_config():
 
 def save_settings(
     api_key: Optional[str] = None,
+    express_api_key: Optional[str] = None,
     model: Optional[str] = None,
     step_delay: Optional[float] = None,
     max_steps: Optional[int] = None,
@@ -121,6 +140,8 @@ def save_settings(
     keys_map = {}
     if api_key is not None:
         keys_map["GEMINI_API_KEY"] = api_key.strip()
+    if express_api_key is not None:
+        keys_map["EXPRESS_API_KEY"] = express_api_key.strip()
     if model is not None:
         keys_map["GEMINI_MODEL"] = model.strip()
     if step_delay is not None:
@@ -158,4 +179,7 @@ def save_settings(
 
 def save_api_key(api_key: str):
     """API кілтін сақтау (кері үйлесімділік үшін)."""
-    save_settings(api_key=api_key)
+    if is_express_backend():
+        save_settings(express_api_key=api_key)
+    else:
+        save_settings(api_key=api_key)
