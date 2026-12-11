@@ -121,6 +121,23 @@ genai.Client(vertexai=True, api_key=EXPRESS_API_KEY)
 ```
 Никаких `gcloud`, ADC или project ID не требуется.
 
+### ⚠️ Важно про квоты Express Mode
+
+У моделей `gemini-3.1-pro-preview` и `gemini-3-flash-preview` в Express Mode
+квота **Dynamic** — то есть capacity-based. На бесплатном тарифе это часто
+означает `429 RESOURCE_EXHAUSTED` («Resource exhausted. Please try again later»),
+особенно на скриншотах (каждый шаг агента — это ещё и картинка).
+
+Что делает код:
+- держит паузу `MIN_REQUEST_INTERVAL` секунд между запросами (по умолчанию 12);
+- при 429 сначала переключается на модель из `FALLBACK_MODELS`;
+- если лимит у всех — ждёт с экспоненциальной паузой (до 8 попыток);
+- не падает на старте, если первая проверка связи вернула 429.
+
+Совет: для express-тарифа поставьте `MIN_REQUEST_INTERVAL=15`-`20`.
+Для стабильной работы `gemini-3.1-pro-preview` нужен billing (paid tier) —
+сама модель платная везде, бесплатного тира у неё нет.
+
 ---
 
 ## ☁️ Gemini 3.1 Pro через полный Vertex AI (альтернатива)

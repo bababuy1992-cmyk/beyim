@@ -120,10 +120,14 @@ def main():
 
     print(f"[*] Модель: {config.GEMINI_MODEL} | {ai_client.describe_backend()}")
     ok, connection_message = ai_client.test_connection()
-    if not ok:
-        print(f"[X] {connection_message}")
-        return
-    print(f"[+] {connection_message}")
+    if ok:
+        print(f"[+] {connection_message}")
+    else:
+        print(f"[!] {connection_message}")
+        if "429" in connection_message:
+            print("[*] Продолжаю запуск: агент сам подождёт и повторит запрос.")
+        else:
+            return
 
     print("\n--- Постановка задачи ---")
     goal = input("Что нужно сделать? (Нажмите Enter, чтобы продиктовать голосом): ").strip()

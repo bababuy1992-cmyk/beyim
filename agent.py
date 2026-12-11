@@ -9,7 +9,12 @@ import actions
 import screen_capture
 import audio_capture
 from interrupt_handler import InterruptListener, prompt_interruption_menu
-from ai_client import GeminiAgentClient, ActionDecision
+from ai_client import (
+    GeminiAgentClient,
+    ActionDecision,
+    is_rate_limit_error,
+    retry_delay_seconds,
+)
 from overlay import save_step_image
 
 class BrowserAgent:
@@ -123,7 +128,12 @@ class BrowserAgent:
 
                     # 2. Запрос к Gemini
                     decision = None
-                    for attempt in range(1, 4):
+                    model_queue = [self.ai_client.model_name] + list(
+                        getattr(self.ai_client, "fallback_models", []) or []
+                    )
+                    model_index = 0
+                    max_attempts = 8
+                    for attempt in range(1, max_attempts + 1):
                         if self._stop_requested:
                             break
                         try:
@@ -135,23 +145,54 @@ class BrowserAgent:
                             )
                             break
                         except Exception as e:
-                            err_str = str(e).lower()
-                            is_rate_limit = any(k in err_str for k in ("429", "quota", "rate", "resource_exhausted"))
-                            if is_rate_limit and attempt < 3:
-                                wait_sec = 15 * attempt
-                                print(f"[!] Превышен лимит запросов к API. Жду {wait_sec} сек...")
-                                self._notify_status(f"Лимит API: ожидание {wait_sec} сек...")
-                                for _ in range(wait_sec):
-                                    if self._stop_requested or listener.is_interrupted():
-                                        break
-                                    time.sleep(1)
-                            else:
-                                print(f"[X] Ошибка запроса к ИИ (попытка {attempt}/3): {e}")
-                                if attempt == 3:
+                            if not is_rate_limit_error(e):
+                                print(f"[X] Ошибка запроса к ИИ (попытка {attempt}/{max_attempts}): {e}")
+                                if attempt >= 3:
                                     msg = f"Ошибка Gemini API: {e}"
                                     if self.on_finish:
                                         self.on_finish(False, msg)
                                     return False
+                                time.sleep(3)
+                                continue
+
+                            # 429 / RESOURCE_EXHAUSTED.
+                            # У express-тарифа квоты динамические, поэтому сначала
+                            # пробуем следующую модель из цепочки, и только когда
+                            # они закончились — ждём с экспоненциальной паузой.
+                            if model_index + 1 < len(model_queue):
+                                model_index += 1
+                                next_model = model_queue[model_index]
+                                if self.ai_client.switch_model(next_model):
+                                    print(
+                                        f"[!] Модель {model_queue[model_index - 1]} уперлась в лимит. "
+                                        f"Переключаюсь на {next_model}."
+                                    )
+                                    self._notify_status(f"Лимит API: модель {next_model}")
+                                wait_sec = 3.0
+                            elif attempt >= max_attempts:
+                                msg = (
+                                    "Лимит запросов Gemini исчерпан (429 RESOURCE_EXHAUSTED). "
+                                    "У express-тарифа квоты динамические: подождите пару минут, "
+                                    "увеличьте MIN_REQUEST_INTERVAL или включите billing."
+                                )
+                                print(f"[X] {msg}")
+                                if self.on_finish:
+                                    self.on_finish(False, msg)
+                                return False
+                            else:
+                                api_delay = retry_delay_seconds(e)
+                                wait_sec = api_delay or min(20 * (2 ** (attempt - 1)), 120)
+                                wait_sec = max(10.0, min(float(wait_sec), 180.0))
+                                print(
+                                    f"[!] Превышен лимит запросов к API. "
+                                    f"Жду {int(wait_sec)} сек..."
+                                )
+                                self._notify_status(f"Лимит API: ожидание {int(wait_sec)} сек...")
+
+                            for _ in range(int(wait_sec)):
+                                if self._stop_requested or listener.is_interrupted():
+                                    break
+                                time.sleep(1)
 
                     if self._stop_requested:
                         if self.on_finish:

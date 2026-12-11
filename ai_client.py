@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import time
 from typing import Optional, List, Dict, Any, Literal, Tuple
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -8,6 +9,28 @@ from google import genai
 from google.genai import types
 
 import config
+
+RATE_LIMIT_MARKERS = ("429", "resource_exhausted", "quota", "rate limit", "rate_limit")
+
+
+def is_rate_limit_error(error) -> bool:
+    """True для 429 / RESOURCE_EXHAUSTED (лимит запросов или квоты)."""
+    text = str(error).lower()
+    return any(marker in text for marker in RATE_LIMIT_MARKERS)
+
+
+def retry_delay_seconds(error, default: Optional[float] = None) -> Optional[float]:
+    """Достаёт retryDelay (например "37s") из ответа Google API."""
+    text = str(error)
+    match = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", text)
+    if not match:
+        match = re.search(r"['\"]retryDelay['\"]\s*:\s*['\"](\d+(?:\.\d+)?)s", text)
+    if match:
+        try:
+            return float(match.group(1))
+        except ValueError:
+            pass
+    return default
 
 class ActionDecision(BaseModel):
     thought: str = Field(
@@ -124,6 +147,15 @@ class GeminiAgentClient:
         self.project = (project_value or "").strip()
         self.location = (location_value or "global").strip() or "global"
 
+        # Минимальный интервал между запросами (сек) — защита от лимитов express-режима.
+        self.min_request_interval = float(getattr(config, "MIN_REQUEST_INTERVAL", 0.0) or 0.0)
+        self._last_request_at = 0.0
+        # Модели, на которые переключаемся при устойчивом 429.
+        self.fallback_models: List[str] = [
+            name for name in (getattr(config, "FALLBACK_MODELS", []) or [])
+            if name and name != self.model_name
+        ]
+
         if self.backend == "express":
             # Vertex AI Express Mode: a Google Cloud API key is enough.
             # No project ID, no billing, no gcloud / ADC needed.
@@ -163,6 +195,35 @@ class GeminiAgentClient:
             return 1.0
         return 0.2
 
+    def _throttle(self):
+        """Держит минимальный интервал между запросами к API."""
+        interval = self.min_request_interval
+        if interval <= 0:
+            return
+        wait = self._last_request_at + interval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._last_request_at = time.monotonic()
+
+    def _call_model(self, contents, gen_config=None):
+        """Единая точка вызова модели: троттлинг + учёт интервала."""
+        self._throttle()
+        kwargs = {"model": self.model_name, "contents": contents}
+        if gen_config is not None:
+            kwargs["config"] = gen_config
+        try:
+            return self.client.models.generate_content(**kwargs)
+        finally:
+            self._last_request_at = time.monotonic()
+
+    def switch_model(self, model_name: str) -> bool:
+        """Переключает модель (используется как fallback при 429)."""
+        name = (model_name or "").strip()
+        if not name or name == self.model_name:
+            return False
+        self.model_name = name
+        return True
+
     def describe_backend(self) -> str:
         if self.backend == "express":
             return "Vertex AI Express Mode (API key)"
@@ -173,17 +234,40 @@ class GeminiAgentClient:
     def test_connection(self) -> Tuple[bool, str]:
         """
         API кілтінің жарамдылығын және Gemini байланысын тексереді.
+        При 429 автоматически пробует fallback-модели.
         """
+        def probe():
+            return self._call_model("Ping. Respond with single word: OK")
+
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents="Ping. Respond with single word: OK"
-            )
+            response = probe()
             if response and response.text:
                 return True, "Байланыс сәтті орнатылды! / Связь успешно установлена!"
             return False, "Бос жауап қайтарылды / Получен пустой ответ"
         except Exception as e:
             err = str(e)
+            if is_rate_limit_error(e) and self.fallback_models:
+                original = self.model_name
+                for name in list(self.fallback_models):
+                    if not self.switch_model(name):
+                        continue
+                    try:
+                        response = probe()
+                        if response and response.text:
+                            return True, (
+                                f"Связь установлена: модель {name}. "
+                                f"{original} сейчас в лимите (429)."
+                            )
+                    except Exception as inner:
+                        if not is_rate_limit_error(inner):
+                            err = str(inner)
+                            break
+                else:
+                    return False, (
+                        "Все доступные модели уперлись в лимит (429 RESOURCE_EXHAUSTED). "
+                        "У express-тарифа квоты динамические: подождите пару минут, "
+                        "увеличьте MIN_REQUEST_INTERVAL или включите billing."
+                    )
             if "API_KEY_SERVICE_BLOCKED" in err:
                 return False, (
                     "Ключ AI Studio заблокирован для generativelanguage.googleapis.com (403). "
@@ -246,9 +330,8 @@ class GeminiAgentClient:
         """Переводит голос в текст через Gemini API."""
         try:
             audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=[audio_part, "Transcribe this audio precisely in Kazakh, Russian or the spoken language. Return ONLY the transcribed text, without any formatting or extra words."]
+            response = self._call_model(
+                [audio_part, "Transcribe this audio precisely in Kazakh, Russian or the spoken language. Return ONLY the transcribed text, without any formatting or extra words."]
             )
             return response.text.strip() if response.text else ""
         except Exception as e:
@@ -308,11 +391,7 @@ class GeminiAgentClient:
         )
 
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=[img_part, user_prompt],
-                config=gen_config
-            )
+            response = self._call_model([img_part, user_prompt], gen_config)
 
             if hasattr(response, "parsed") and isinstance(response.parsed, ActionDecision):
                 return response.parsed
@@ -345,10 +424,7 @@ class GeminiAgentClient:
 3. Агентке келесі қадамды орындауға қажетті ақпаратты шығар."""
 
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=[audio_part, prompt]
-            )
+            response = self._call_model([audio_part, prompt])
             return response.text.strip() if response.text else "Аудиозапись пуста или не содержит распознаваемого звука."
         except Exception as e:
             return f"Аудио талдау сәтсіз аяқталды: {e}"

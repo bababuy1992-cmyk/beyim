@@ -72,6 +72,12 @@ MAX_STEPS = get_env_int("MAX_STEPS", 200)
 SAVE_SCREENSHOTS = get_env_bool("SAVE_SCREENSHOTS", True)
 AUDIO_ENABLED = get_env_bool("AUDIO_ENABLED", True)
 DEFAULT_LISTEN_DURATION = get_env_float("DEFAULT_LISTEN_DURATION", 5.0)
+# Пауза между запросами к API (сек). Помогает не ловить 429 на express-тарифе.
+MIN_REQUEST_INTERVAL = get_env_float("MIN_REQUEST_INTERVAL", 0.0)
+# Модели для автоматического переключения при устойчивом 429 (через запятую).
+FALLBACK_MODELS = [
+    item.strip() for item in os.getenv("FALLBACK_MODELS", "").split(",") if item.strip()
+]
 
 def is_vertex_backend(backend: Optional[str] = None) -> bool:
     """Returns True when requests should go through Google Cloud / Vertex AI."""
@@ -89,6 +95,7 @@ def reload_config():
     global GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, EXPRESS_API_KEY
     global CONFIRM_ACTIONS, STEP_DELAY
     global MAX_STEPS, SAVE_SCREENSHOTS, AUDIO_ENABLED, DEFAULT_LISTEN_DURATION
+    global MIN_REQUEST_INTERVAL, FALLBACK_MODELS
     load_dotenv(dotenv_path=ENV_PATH, override=True)
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
@@ -105,6 +112,10 @@ def reload_config():
     SAVE_SCREENSHOTS = get_env_bool("SAVE_SCREENSHOTS", True)
     AUDIO_ENABLED = get_env_bool("AUDIO_ENABLED", True)
     DEFAULT_LISTEN_DURATION = get_env_float("DEFAULT_LISTEN_DURATION", 5.0)
+    MIN_REQUEST_INTERVAL = get_env_float("MIN_REQUEST_INTERVAL", 0.0)
+    FALLBACK_MODELS = [
+        item.strip() for item in os.getenv("FALLBACK_MODELS", "").split(",") if item.strip()
+    ]
 
 def save_settings(
     api_key: Optional[str] = None,
