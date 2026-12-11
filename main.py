@@ -23,6 +23,18 @@ BANNER = r"""
 
 def prompt_api_key():
     """Запрашивает API ключ у пользователя, если он не задан в .env."""
+    if config.is_vertex_backend():
+        if not config.GOOGLE_CLOUD_PROJECT:
+            print("\n[X] Выбран GEMINI_BACKEND=vertex, но не задан GOOGLE_CLOUD_PROJECT.")
+            print("    Укажите ID проекта Google Cloud в .env и выполните:")
+            print("    gcloud auth application-default login\n")
+            sys.exit(1)
+        print(
+            f"\n[+] Backend: Vertex AI | проект: {config.GOOGLE_CLOUD_PROJECT} "
+            f"| регион: {config.GOOGLE_CLOUD_LOCATION}"
+        )
+        return ""
+
     if config.GEMINI_API_KEY:
         return config.GEMINI_API_KEY
 
@@ -81,11 +93,21 @@ def main():
     try:
         ai_client = GeminiAgentClient(
             api_key=api_key,
-            model_name=config.GEMINI_MODEL
+            model_name=config.GEMINI_MODEL,
+            backend=config.GEMINI_BACKEND,
+            project=config.GOOGLE_CLOUD_PROJECT,
+            location=config.GOOGLE_CLOUD_LOCATION,
         )
     except Exception as e:
         print(f"[X] Ошибка создания клиента Gemini: {e}")
         return
+
+    print(f"[*] Модель: {config.GEMINI_MODEL} | {ai_client.describe_backend()}")
+    ok, connection_message = ai_client.test_connection()
+    if not ok:
+        print(f"[X] {connection_message}")
+        return
+    print(f"[+] {connection_message}")
 
     print("\n--- Постановка задачи ---")
     goal = input("Что нужно сделать? (Нажмите Enter, чтобы продиктовать голосом): ").strip()

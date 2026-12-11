@@ -51,6 +51,12 @@ def get_env_float(key: str, default: float) -> float:
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+
+# Backend: "studio" = Google AI Studio API key, "vertex" = Google Cloud / Vertex AI (ADC).
+GEMINI_BACKEND = os.getenv("GEMINI_BACKEND", "studio").strip().lower()
+GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+GOOGLE_CLOUD_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "global").strip() or "global"
+
 CONFIRM_ACTIONS = get_env_bool("CONFIRM_ACTIONS", False)
 STEP_DELAY = get_env_float("STEP_DELAY", 4.0)
 MAX_STEPS = get_env_int("MAX_STEPS", 200)
@@ -58,13 +64,23 @@ SAVE_SCREENSHOTS = get_env_bool("SAVE_SCREENSHOTS", True)
 AUDIO_ENABLED = get_env_bool("AUDIO_ENABLED", True)
 DEFAULT_LISTEN_DURATION = get_env_float("DEFAULT_LISTEN_DURATION", 5.0)
 
+def is_vertex_backend(backend: Optional[str] = None) -> bool:
+    """Returns True when requests should go through Google Cloud / Vertex AI."""
+    value = (backend or GEMINI_BACKEND or "studio").strip().lower()
+    return value in ("vertex", "vertexai", "vertex-ai", "enterprise", "cloud")
+
 def reload_config():
     """Конфигурацияны .env файлынан қайта жүктейді."""
-    global GEMINI_API_KEY, GEMINI_MODEL, CONFIRM_ACTIONS, STEP_DELAY
+    global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_BACKEND
+    global GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION
+    global CONFIRM_ACTIONS, STEP_DELAY
     global MAX_STEPS, SAVE_SCREENSHOTS, AUDIO_ENABLED, DEFAULT_LISTEN_DURATION
     load_dotenv(dotenv_path=ENV_PATH, override=True)
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    GEMINI_BACKEND = os.getenv("GEMINI_BACKEND", "studio").strip().lower()
+    GOOGLE_CLOUD_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+    GOOGLE_CLOUD_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "global").strip() or "global"
     CONFIRM_ACTIONS = get_env_bool("CONFIRM_ACTIONS", False)
     STEP_DELAY = get_env_float("STEP_DELAY", 4.0)
     MAX_STEPS = get_env_int("MAX_STEPS", 200)

@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
+import config
+
 class ActionDecision(BaseModel):
     thought: str = Field(
         description="Скриншотты және экран күйін талдау, келесі әрекетті таңдау себебі. Подробный анализ скриншота и обоснование выбора следующего действия."
@@ -99,10 +101,55 @@ SYSTEM_PROMPT = """Ты — интеллектуальный агент упра
 """
 
 class GeminiAgentClient:
-    def __init__(self, api_key: str, model_name: str = "gemini-2.5-flash"):
-        self.api_key = api_key.strip()
+    def __init__(
+        self,
+        api_key: str = "",
+        model_name: str = "gemini-2.5-flash",
+        backend: Optional[str] = None,
+        project: Optional[str] = None,
+        location: Optional[str] = None,
+    ):
+        self.api_key = (api_key or "").strip()
         self.model_name = model_name.strip() or "gemini-2.5-flash"
-        self.client = genai.Client(api_key=self.api_key)
+        self.backend = "vertex" if config.is_vertex_backend(backend) else "studio"
+
+        project_value = config.GOOGLE_CLOUD_PROJECT if project is None else project
+        location_value = config.GOOGLE_CLOUD_LOCATION if location is None else location
+        self.project = (project_value or "").strip()
+        self.location = (location_value or "global").strip() or "global"
+
+        if self.backend == "vertex":
+            if not self.project:
+                raise ValueError(
+                    "GOOGLE_CLOUD_PROJECT is not set. "
+                    "Укажите ID проекта Google Cloud в .env (GOOGLE_CLOUD_PROJECT=...)."
+                )
+            # Vertex AI / Gemini Enterprise uses Application Default Credentials
+            # (gcloud auth application-default login) instead of an AI Studio API key.
+            self.client = genai.Client(
+                enterprise=True,
+                project=self.project,
+                location=self.location,
+            )
+        else:
+            if not self.api_key:
+                raise ValueError(
+                    "GEMINI_API_KEY is not set. "
+                    "Для AI Studio укажите API ключ в .env, либо включите GEMINI_BACKEND=vertex."
+                )
+            self.client = genai.Client(api_key=self.api_key)
+
+    def _temperature(self) -> float:
+        """Gemini 3+ recommends the default temperature (1.0); low values can cause loops."""
+        name = self.model_name.lower()
+        if "gemini-3" in name or "gemini-4" in name:
+            return 1.0
+        return 0.2
+
+    def describe_backend(self) -> str:
+        if self.backend == "vertex":
+            return f"Vertex AI ({self.project}, {self.location})"
+        return "Google AI Studio"
 
     def test_connection(self) -> Tuple[bool, str]:
         """
@@ -118,10 +165,36 @@ class GeminiAgentClient:
             return False, "Бос жауап қайтарылды / Получен пустой ответ"
         except Exception as e:
             err = str(e)
-            if "API_KEY_INVALID" in err or "400" in err:
+            if "API_KEY_SERVICE_BLOCKED" in err:
+                return False, (
+                    "API ключ блокирован для generativelanguage.googleapis.com (403). "
+                    "Включите API в проекте ключа или используйте GEMINI_BACKEND=vertex."
+                )
+            if "API_KEY_INVALID" in err or "API key not valid" in err:
                 return False, "API кілті қате немесе жарамсыз (API_KEY_INVALID)."
+            if (
+                "Could not automatically determine credentials" in err
+                or "default credentials" in err.lower()
+                or "DefaultCredentialsError" in err
+            ):
+                return False, (
+                    "Не найдены учётные данные Google Cloud. Выполните: "
+                    "gcloud auth application-default login"
+                )
             if "RESOURCE_EXHAUSTED" in err or "429" in err:
                 return False, "Сұраныс лимиті таусылды (Quota Exceeded / Rate Limit)."
+            if "PERMISSION_DENIED" in err or "403" in err:
+                return False, (
+                    "Нет доступа (403 PERMISSION_DENIED). Проверьте, что включён API "
+                    "aiplatform.googleapis.com и выдана роль roles/aiplatform.user."
+                )
+            if "NOT_FOUND" in err or "404" in err:
+                return False, (
+                    f"Модель '{self.model_name}' не найдена в {self.describe_backend()}. "
+                    "Для gemini-3.1-pro-preview укажите GOOGLE_CLOUD_LOCATION=global."
+                )
+            if "400" in err:
+                return False, "API кілті қате немесе жарамсыз (API_KEY_INVALID)."
             return False, f"Қате: {err}"
 
     def transcribe_audio(self, wav_bytes: bytes) -> str:
@@ -184,7 +257,7 @@ class GeminiAgentClient:
 
         gen_config = types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT,
-            temperature=0.2,
+            temperature=self._temperature(),
             response_mime_type="application/json",
             response_schema=ActionDecision
         )

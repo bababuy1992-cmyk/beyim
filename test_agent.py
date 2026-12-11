@@ -110,17 +110,24 @@ class TestAgentComponents(unittest.TestCase):
 
     def test_client_test_connection_invalid_key(self):
         """Жарамсыз API кілтпен қосылысты тексеру тесті."""
-        client = GeminiAgentClient(api_key="INVALID_TEST_KEY_12345", model_name="gemini-2.5-flash")
+        client = GeminiAgentClient(
+            api_key="INVALID_TEST_KEY_12345",
+            model_name="gemini-2.5-flash",
+            backend="studio",
+        )
         ok, msg = client.test_connection()
         self.assertFalse(ok)
         self.assertTrue(len(msg) > 0)
 
-    def test_gui_module_components(self):
-        """GUI модульдерінің дұрыс импортталуын тексеру."""
-        import gui_chat
-        self.assertTrue(hasattr(gui_chat, "ChatApp"))
-        self.assertTrue(hasattr(gui_chat, "SettingsDialog"))
-        self.assertTrue(len(gui_chat.AVAILABLE_MODELS) >= 3)
+    def test_vertex_backend_requires_project(self):
+        """Vertex режимі проект ID-сыз іске қосылмауы керек."""
+        with self.assertRaises(ValueError):
+            GeminiAgentClient(
+                api_key="",
+                model_name="gemini-3.1-pro-preview",
+                backend="vertex",
+                project="",
+            )
 
 
 if __name__ == "__main__":

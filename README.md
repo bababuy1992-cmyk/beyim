@@ -78,12 +78,42 @@ python main.py
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
-| `GEMINI_API_KEY` | `""` | Ваш API ключ Google AI Studio |
+| `GEMINI_BACKEND` | `studio` | `studio` — Google AI Studio; `vertex` — Google Cloud / Vertex AI |
+| `GEMINI_API_KEY` | `""` | API-ключ Google AI Studio (для `studio`) |
+| `GOOGLE_CLOUD_PROJECT` | `""` | ID проекта Google Cloud (для `vertex`) |
+| `GOOGLE_CLOUD_LOCATION` | `global` | Регион Vertex AI; для `gemini-3.1-pro-preview` — только `global` |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Модель Gemini с поддержкой Vision |
 | `CONFIRM_ACTIONS` | `false` | `true` — спрашивать подтверждение перед каждым кликом |
-| `STEP_DELAY` | `1.5` | Пауза в секундах между шагами (для подгрузки страниц) |
-| `MAX_STEPS` | `25` | Лимит шагов на одну задачу (защита от зацикливания) |
+| `STEP_DELAY` | `4.0` | Пауза в секундах между шагами (для подгрузки страниц) |
+| `MAX_STEPS` | `200` | Лимит шагов на одну задачу (защита от зацикливания) |
 | `SAVE_SCREENSHOTS` | `true` | Сохранять скриншоты шагов с метками в папку `run_logs/` |
+
+---
+
+## ☁️ Gemini 3.1 Pro через Google Cloud (Vertex AI)
+
+Модель `gemini-3.1-pro-preview` недоступна по обычному ключу AI Studio, если API
+`generativelanguage.googleapis.com` заблокирован в проекте ключа. Рабочий путь —
+Vertex AI в Google Cloud (пробный период $300 / 90 дней).
+
+1. Создайте проект в [Google Cloud Console](https://console.cloud.google.com/),
+   включите billing и API **Vertex AI** (`aiplatform.googleapis.com`).
+2. Установите [gcloud CLI](https://cloud.google.com/sdk/docs/install) и выполните:
+   ```powershell
+   gcloud auth application-default login
+   gcloud config set project YOUR_PROJECT_ID
+   ```
+3. Пропишите в `.env`:
+   ```env
+   GEMINI_BACKEND=vertex
+   GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID
+   GOOGLE_CLOUD_LOCATION=global
+   GEMINI_MODEL=gemini-3.1-pro-preview
+   ```
+4. Запустите `python main.py` (или `start.bat`).
+
+Важно: `gemini-3.1-pro-preview` работает только на эндпоинте `global`.
+Для аккаунта нужна роль `roles/aiplatform.user` и включённый billing.
 
 ---
 
