@@ -181,8 +181,8 @@ class BrowserAgent:
                                 return False
                             else:
                                 api_delay = retry_delay_seconds(e)
-                                wait_sec = api_delay or min(20 * (2 ** (attempt - 1)), 120)
-                                wait_sec = max(10.0, min(float(wait_sec), 180.0))
+                                wait_sec = api_delay or min(30 * (2 ** (attempt - 1)), 180)
+                                wait_sec = max(15.0, min(float(wait_sec), 180.0))
                                 print(
                                     f"[!] Превышен лимит запросов к API. "
                                     f"Жду {int(wait_sec)} сек..."

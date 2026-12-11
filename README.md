@@ -121,22 +121,43 @@ genai.Client(vertexai=True, api_key=EXPRESS_API_KEY)
 ```
 Никаких `gcloud`, ADC или project ID не требуется.
 
-### ⚠️ Важно про квоты Express Mode
+### ⚠️ Важно про квоты Express Mode (проверено на живом ключе)
 
 У моделей `gemini-3.1-pro-preview` и `gemini-3-flash-preview` в Express Mode
-квота **Dynamic** — то есть capacity-based. На бесплатном тарифе это часто
-означает `429 RESOURCE_EXHAUSTED` («Resource exhausted. Please try again later»),
-особенно на скриншотах (каждый шаг агента — это ещё и картинка).
+квота **Dynamic** — capacity-based. Замеры на бесплатном тарифе:
+
+| Модель | Результат |
+|---|---|
+| `gemini-3.1-pro-preview` | постоянно `429` — ёмкости для free-тира нет |
+| `gemini-3-flash-preview` | работает, но ~**2 запроса со скриншотом в минуту** |
+| `gemini-2.5-flash` / `2.5-pro` / `2.5-flash-lite` | `404` в регионе `asia-southeast1` |
+
+Квота восстанавливается примерно за 45–60 секунд.
 
 Что делает код:
-- держит паузу `MIN_REQUEST_INTERVAL` секунд между запросами (по умолчанию 12);
-- при 429 сначала переключается на модель из `FALLBACK_MODELS`;
-- если лимит у всех — ждёт с экспоненциальной паузой (до 8 попыток);
-- не падает на старте, если первая проверка связи вернула 429.
+- держит паузу `MIN_REQUEST_INTERVAL` секунд между запросами (по умолчанию 30);
+- при 429 переключается на модель из `FALLBACK_MODELS` (если заданы);
+- если лимит у всех — ждёт по экспоненте 30 → 60 → 120 → 180 сек (до 8 попыток);
+- не падает на старте, если проверка связи вернула 429.
 
-Совет: для express-тарифа поставьте `MIN_REQUEST_INTERVAL=15`-`20`.
-Для стабильной работы `gemini-3.1-pro-preview` нужен billing (paid tier) —
-сама модель платная везде, бесплатного тира у неё нет.
+Итог: бесплатный Express Mode годится для тестов, но не для длинных задач
+(200 шагов × 30 сек = почти 2 часа). Для стабильной работы нужен billing
+(панель Express Mode → Billing → Activate) — тогда квоты становятся обычными
+pay-as-you-go, а `gemini-3.1-pro-preview` начинает отвечать.
+
+### Ещё вариант: бесплатный тир AI Studio
+
+Если включить в проекте API `generativelanguage.googleapis.com`
+(Cloud Console → APIs & Services → Enable APIs), заработает обычный ключ AI Studio
+с фиксированными лимитами (порядка 10–15 RPM) и бесплатными моделями
+`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`:
+
+```env
+GEMINI_BACKEND=studio
+GEMINI_API_KEY=ваш_ключ_AI_Studio
+GEMINI_MODEL=gemini-3.8-flash
+MIN_REQUEST_INTERVAL=6
+```
 
 ---
 
